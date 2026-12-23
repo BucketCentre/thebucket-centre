@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bucket Centre">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>The Bucket Centre session plans</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#000;color:#fff;font:16px/1.5 Archivo,Arial,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header,main{max-width:640px;margin:auto;padding:20px}
+header img{height:56px;display:block}
+h1{font-size:2.4rem;line-height:1.05;margin:20px 0 4px;font-weight:800}
+main{background:#fff;color:#000;min-height:65vh}
+input,textarea,button{font:inherit;width:100%;padding:12px;margin:6px 0;border:2px solid #000;border-radius:0;background:#fff;color:#000}
+button{background:#000;color:#fff;font-weight:700;cursor:pointer}
+header button{width:auto;border-color:#fff}
+:focus-visible{outline:3px solid #888;outline-offset:2px}
+details{border-bottom:2px solid #000;padding:14px 0}
+summary{font-weight:800;font-size:1.2rem;cursor:pointer}
+summary small{display:block;font-weight:400;font-size:.9rem}
+pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="B.">
+  <h1>The Bucket Centre</h1>
+  <p>Coach session plans</p>
+  <button id="admin">Admin login</button>
+</header>
+<main>
+  <form id="login" hidden>
+    <input id="pw" type="password" placeholder="Admin password" aria-label="Admin password" required>
+    <button>Log in</button>
+  </form>
+  <form id="editor" hidden>
+    <input name="title" placeholder="Session title" aria-label="Session title" required>
+    <input name="group" placeholder="Age group or team" aria-label="Age group or team">
+    <input name="date" type="date" aria-label="Session date">
+    <textarea name="notes" rows="8" placeholder="Warm-up, drills, game, cool down" aria-label="Session plan" required></textarea>
+    <button>Save plan</button>
+  </form>
+  <input id="search" type="search" placeholder="Search plans" aria-label="Search plans">
+  <div id="list">Loading plans…</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let plans = [], pw = "", editing = "";
+const send = (method, body) => fetch("/api/plans", { method, headers: { "x-password": encodeURIComponent(pw) }, body: body && JSON.stringify(body) });
+const el = (tag, text, parent) => { const e = document.createElement(tag); e.textContent = text; parent.append(e); return e; };
+
+function draw() {
+  const q = $("search").value.toLowerCase();
+  const found = plans.filter(p => (p.title + p.group + p.notes).toLowerCase().includes(q))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  $("list").textContent = found.length ? "" : q ? "No plans match that search." : "No session plans yet.";
+  for (const p of found) {
+    const d = el("details", "", $("list")), s = el("summary", p.title, d);
+    el("small", [p.group, p.date && new Date(p.date + "T00:00").toLocaleDateString("en-AU")].filter(Boolean).join(", "), s);
+    el("pre", p.notes, d);
+    if (!pw) continue;
+    el("button", "Edit plan", d).onclick = () => {
+      editing = p.id;
+      for (const k of ["title", "group", "date", "notes"]) $("editor").elements[k].value = p[k];
+      $("editor").scrollIntoView();
+    };
+    el("button", "Delete plan", d).onclick = async e => {
+      if (e.target.textContent === "Delete plan") return e.target.textContent = "Tap again to delete";
+      if ((await send("DELETE", { id: p.id })).ok) load();
+    };
+  }
+}
+async function load() {
+  try {
+    const r = await fetch("/api/plans", { cache: "no-store" });
+    if (!r.ok) throw 0;
+    plans = await r.json();
+    draw();
+  } catch { $("list").textContent = "Couldn’t load plans. Check your connection and reopen the app."; }
+}
+$("admin").onclick = () => {
+  if (pw) return location.reload();
+  $("login").hidden = !$("login").hidden;
+};
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  pw = $("pw").value;
+  if (!(await send("PUT")).ok) { pw = ""; $("pw").value = ""; $("pw").placeholder = "Wrong password, try again"; return; }
+  $("login").hidden = true; $("editor").hidden = false; $("admin").textContent = "Log out"; draw();
+};
+$("editor").onsubmit = async e => {
+  e.preventDefault();
+  const r = await send("POST", { ...Object.fromEntries(new FormData(e.target)), id: editing });
+  if (!r.ok) return alert("Couldn’t save the plan. Try again.");
+  editing = ""; e.target.reset(); load();
+};
+$("search").oninput = draw;
+document.addEventListener("visibilitychange", () => document.hidden || load());
+load();
+</script>
+</body>
+</html>
